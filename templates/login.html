@@ -3,197 +3,82 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Login - Expense Tracker</title>
-  <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#4f46e5">
+  <title>Login — Expense Tracker</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <meta name="theme-color" content="#2563eb">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/logo.png') }}">
 </head>
 <body class="auth-body">
   <div class="auth-card">
-    <h2>Expense Tracker</h2>
-    <p class="subtitle">Track your income & expenses effortlessly</p>
+    <img src="{{ url_for('static', filename='icons/logo.png') }}" alt="Expense Tracker Logo" style="width: 150px; display: block; margin: 0 auto 0.75rem; border-radius: 10px;">
+    <h1 style="text-align:center;">Daily Expense Tracker</h1>
+    <p class="subtitle" style="text-align:center;">Track your income, spending, and balance in one place.</p>
 
-    <div class="auth-tabs">
-      <button type="button" id="tab-login" class="active" onclick="switchTab('login')">Login</button>
-      <button type="button" id="tab-register" onclick="switchTab('register')">Register</button>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert {{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <div class="tabs">
+      <button type="button" class="tab-btn active" onclick="switchTab('login')">Login</button>
+      <button type="button" class="tab-btn" onclick="switchTab('register')">Register</button>
     </div>
 
-    <p id="auth-msg" class="msg"></p>
-
     <!-- Login Form -->
-    <form id="login-form" onsubmit="handleLogin(event)">
-      <input type="email" id="login-email" placeholder="Email Address" required>
-      <input type="password" id="login-password" placeholder="Password" required>
-      <button type="submit" class="btn-primary">Login</button>
-      <p class="forgot-link">
-        <a href="#" onclick="openForgotModal(event)">Forgot Password?</a>
-      </p>
+    <form id="login-form" method="POST" action="{{ url_for('login') }}">
+      <input type="hidden" name="action" value="login">
+      <label>Email</label>
+      <input type="email" name="email" placeholder="you@example.com" required>
+      <label>Password</label>
+      <input type="password" name="password" placeholder="Enter password" required>
+      <button type="submit" class="btn-primary">Sign In</button>
     </form>
 
     <!-- Register Form -->
-    <form id="register-form" style="display:none;" onsubmit="handleRegister(event)">
-      <input type="text" id="reg-name" placeholder="Full Name" required>
-      <input type="email" id="reg-email" placeholder="Email Address" required>
-      <input type="password" id="reg-password" placeholder="Password (min 6 chars)" minlength="6" required>
+    <form id="register-form" method="POST" action="{{ url_for('login') }}" style="display:none;">
+      <input type="hidden" name="action" value="register">
+      <label>Full Name</label>
+      <input type="text" name="name" placeholder="Your name" required>
+      <label>Email</label>
+      <input type="email" name="email" placeholder="you@example.com" required>
+      <label>Password</label>
+      <input type="password" name="password" placeholder="Create password" required>
       <button type="submit" class="btn-primary">Create Account</button>
     </form>
-  </div>
 
-  <!-- Forgot Password Modal -->
-  <div id="forgot-modal" class="modal-overlay" style="display:none;">
-    <div class="modal-box">
-      <h3>Reset Password</h3>
-      <p id="fp-msg" class="msg"></p>
-
-      <div id="fp-step-1">
-        <input type="email" id="fp-email" placeholder="Registered Email">
-        <button type="button" class="btn-primary" onclick="sendOTP()">Send OTP</button>
-      </div>
-
-      <div id="fp-step-2" style="display:none;">
-        <input type="text" id="fp-otp" placeholder="Enter 6-digit OTP" maxlength="6">
-        <button type="button" class="btn-primary" onclick="verifyOTP()">Verify OTP</button>
-      </div>
-
-      <div id="fp-step-3" style="display:none;">
-        <input type="password" id="fp-new-pass" placeholder="New Password (min 6 chars)">
-        <input type="password" id="fp-confirm-pass" placeholder="Confirm New Password">
-        <button type="button" class="btn-success" onclick="resetPassword()">Update Password</button>
-      </div>
-
-      <button type="button" class="btn-secondary" onclick="closeForgotModal()">Cancel</button>
-    </div>
+    <footer class="app-footer" style="margin-top: 1.5rem; padding: 1rem 0 0;">
+      <p class="footer-hook">Track Easy, Live Easy.</p>
+      <p class="footer-credit">Developed by <span>Mr Mazumder</span></p>
+    </footer>
   </div>
 
   <script>
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-
     function switchTab(tab) {
-      document.getElementById("auth-msg").textContent = "";
-      document.getElementById("login-form").style.display = tab === "login" ? "block" : "none";
-      document.getElementById("register-form").style.display = tab === "register" ? "block" : "none";
-      document.getElementById("tab-login").classList.toggle("active", tab === "login");
-      document.getElementById("tab-register").classList.toggle("active", tab === "register");
-    }
+      const loginForm = document.getElementById('login-form');
+      const registerForm = document.getElementById('register-form');
+      const buttons = document.querySelectorAll('.tab-btn');
 
-    async function handleLogin(e) {
-      e.preventDefault();
-      const msg = document.getElementById("auth-msg");
-      const res = await fetch("/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: document.getElementById("login-email").value.trim(),
-          password: document.getElementById("login-password").value
-        })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        window.location.href = data.redirect;
+      if (tab === 'login') {
+        loginForm.style.display = 'block';
+        registerForm.style.display = 'none';
+        buttons[0].classList.add('active');
+        buttons[1].classList.remove('active');
       } else {
-        msg.style.color = "#dc2626";
-        msg.textContent = data.error;
+        loginForm.style.display = 'none';
+        registerForm.style.display = 'block';
+        buttons[0].classList.remove('active');
+        buttons[1].classList.add('active');
       }
     }
 
-    async function handleRegister(e) {
-      e.preventDefault();
-      const msg = document.getElementById("auth-msg");
-      const res = await fetch("/api/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: document.getElementById("reg-name").value.trim(),
-          email: document.getElementById("reg-email").value.trim(),
-          password: document.getElementById("reg-password").value
-        })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        window.location.href = data.redirect;
-      } else {
-        msg.style.color = "#dc2626";
-        msg.textContent = data.error;
-      }
-    }
-
-    function openForgotModal(e) {
-      e.preventDefault();
-      document.getElementById("fp-msg").textContent = "";
-      document.getElementById("fp-step-1").style.display = "block";
-      document.getElementById("fp-step-2").style.display = "none";
-      document.getElementById("fp-step-3").style.display = "none";
-      document.getElementById("forgot-modal").style.display = "flex";
-    }
-
-    function closeForgotModal() {
-      document.getElementById("forgot-modal").style.display = "none";
-    }
-
-    async function sendOTP() {
-      const email = document.getElementById("fp-email").value.trim();
-      const fpMsg = document.getElementById("fp-msg");
-      fpMsg.style.color = "#4b5563";
-      fpMsg.textContent = "OTP bhej rahe hain...";
-      const res = await fetch("/api/forgot-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        fpMsg.style.color = "#16a34a";
-        fpMsg.textContent = data.message;
-        document.getElementById("fp-step-1").style.display = "none";
-        document.getElementById("fp-step-2").style.display = "block";
-      } else {
-        fpMsg.style.color = "#dc2626";
-        fpMsg.textContent = data.error;
-      }
-    }
-
-    async function verifyOTP() {
-      const email = document.getElementById("fp-email").value.trim();
-      const otp = document.getElementById("fp-otp").value.trim();
-      const fpMsg = document.getElementById("fp-msg");
-      const res = await fetch("/api/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, otp })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        fpMsg.style.color = "#16a34a";
-        fpMsg.textContent = data.message;
-        document.getElementById("fp-step-2").style.display = "none";
-        document.getElementById("fp-step-3").style.display = "block";
-      } else {
-        fpMsg.style.color = "#dc2626";
-        fpMsg.textContent = data.error;
-      }
-    }
-
-    async function resetPassword() {
-      const email = document.getElementById("fp-email").value.trim();
-      const new_password = document.getElementById("fp-new-pass").value;
-      const confirm_password = document.getElementById("fp-confirm-pass").value;
-      const fpMsg = document.getElementById("fp-msg");
-      const res = await fetch("/api/reset-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, new_password, confirm_password })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        fpMsg.style.color = "#16a34a";
-        fpMsg.textContent = data.message;
-        setTimeout(closeForgotModal, 1500);
-      } else {
-        fpMsg.style.color = "#dc2626";
-        fpMsg.textContent = data.error;
-      }
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js')
+        .then(() => console.log('PWA Service Worker registered'))
+        .catch((err) => console.error('SW error:', err));
     }
   </script>
 </body>
