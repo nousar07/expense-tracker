@@ -101,6 +101,24 @@ def login():
             login_user(user)
             return redirect(url_for('dashboard'))
 
+        if action == 'forgot_password':
+            new_password = request.form.get('new_password', '')
+            confirm_password = request.form.get('confirm_password', '')
+            user = User.query.filter_by(email=email).first()
+            if not user:
+                flash('Email not found.', 'error')
+                return redirect(url_for('login'))
+            if len(new_password) < 6:
+                flash('Password must be at least 6 characters.', 'error')
+                return redirect(url_for('login'))
+            if new_password != confirm_password:
+                flash('Passwords do not match.', 'error')
+                return redirect(url_for('login'))
+            user.password_hash = generate_password_hash(new_password)
+            db.session.commit()
+            flash('Password updated successfully! Please login.', 'success')
+            return redirect(url_for('login'))
+
         user = User.query.filter_by(email=email).first()
         if user and check_password_hash(user.password_hash, password):
             login_user(user)
