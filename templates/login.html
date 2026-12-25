@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — Expense Tracker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <meta name="theme-color" content="#2563eb">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/logo.png') }}">
+</head>
+<body class="auth-body">
+  <div class="auth-card">
+    <img src="{{ url_for('static', filename='icons/logo.png') }}" alt="Expense Tracker Logo" style="width: 150px; display: block; margin: 0 auto 0.75rem; border-radius: 10px;">
+    <h1 style="text-align:center;">Daily Expense Tracker</h1>
+    <p class="subtitle" style="text-align:center;">Track your income, spending, and balance in one place.</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert {{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <div class="tabs">
+      <button type="button" class="tab-btn active" onclick="switchTab('login')">Login</button>
+      <button type="button" class="tab-btn" onclick="switchTab('register')">Register</button>
+    </div>
+
+    <!-- Login Form -->
+    <form id="login-form" method="POST" action="{{ url_for('login') }}">
+      <input type="hidden" name="action" value="login">
+      <label>Email</label>
+      <input type="email" name="email" placeholder="you@example.com" required>
+      <label>Password</label>
+      <input type="password" name="password" placeholder="Enter password" required>
+      <button type="submit" class="btn-primary">Sign In</button>
+    </form>
+
+    <!-- Register Form -->
+    <form id="register-form" method="POST" action="{{ url_for('login') }}" style="display:none;">
+      <input type="hidden" name="action" value="register">
+      <label>Full Name</label>
+      <input type="text" name="name" placeholder="Your name" required>
+      <label>Email</label>
+      <input type="email" name="email" placeholder="you@example.com" required>
+      <label>Password</label>
+      <input type="password" name="password" placeholder="Create password" required>
+      <button type="submit" class="btn-primary">Create Account</button>
+    </form>
+
+    <footer class="app-footer" style="margin-top: 1.5rem; padding: 1rem 0 0;">
+      <p class="footer-hook">Track Easy, Live Easy.</p>
+      <p class="footer-credit">Developed by <span>Mr Mazumder</span></p>
+    </footer>
+  </div>
+
+  <script>
+    function switchTab(tab) {
+      const loginForm = document.getElementById('login-form');
+      const registerForm = document.getElementById('register-form');
+      const buttons = document.querySelectorAll('.tab-btn');
+
+      if (tab === 'login') {
+        loginForm.style.display = 'block';
+        registerForm.style.display = 'none';
+        buttons[0].classList.add('active');
+        buttons[1].classList.remove('active');
+      } else {
+        loginForm.style.display = 'none';
+        registerForm.style.display = 'block';
+        buttons[0].classList.remove('active');
+        buttons[1].classList.add('active');
+      }
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js')
+        .then(() => console.log('PWA Service Worker registered'))
+        .catch((err) => console.error('SW error:', err));
+    }
+  </script>
+</body>
+</html>
