@@ -36,6 +36,9 @@
       <label>Password</label>
       <input type="password" name="password" placeholder="Enter password" required>
       <button type="submit" class="btn-primary">Sign In</button>
+      <p style="text-align:center; margin-top: 0.75rem; margin-bottom: 0;">
+        <a href="#" onclick="switchTab('forgot'); return false;" style="color:#2563eb; text-decoration:none; font-size:0.9rem;">Forgot Password?</a>
+      </p>
     </form>
 
     <!-- Register Form -->
@@ -50,6 +53,21 @@
       <button type="submit" class="btn-primary">Create Account</button>
     </form>
 
+    <!-- Forgot Password Form -->
+    <form id="forgot-form" method="POST" action="{{ url_for('login') }}" style="display:none;">
+      <input type="hidden" name="action" value="forgot_password">
+      <label>Registered Email</label>
+      <input type="email" name="email" placeholder="you@example.com" required>
+      <label>Create New Password</label>
+      <input type="password" name="new_password" placeholder="Min 6 characters" minlength="6" required>
+      <label>Confirm Password</label>
+      <input type="password" name="confirm_password" placeholder="Re-enter new password" minlength="6" required>
+      <button type="submit" class="btn-primary">Update Password</button>
+      <p style="text-align:center; margin-top: 0.75rem; margin-bottom: 0;">
+        <a href="#" onclick="switchTab('login'); return false;" style="color:#2563eb; text-decoration:none; font-size:0.9rem;">Back to Login</a>
+      </p>
+    </form>
+
     <footer class="app-footer" style="margin-top: 1.5rem; padding: 1rem 0 0;">
       <p class="footer-hook">Track Easy, Live Easy.</p>
       <p class="footer-credit">Developed by <span>Mr Mazumder</span></p>
@@ -60,18 +78,23 @@
     function switchTab(tab) {
       const loginForm = document.getElementById('login-form');
       const registerForm = document.getElementById('register-form');
+      const forgotForm = document.getElementById('forgot-form');
       const buttons = document.querySelectorAll('.tab-btn');
+
+      loginForm.style.display = 'none';
+      registerForm.style.display = 'none';
+      forgotForm.style.display = 'none';
+      buttons[0].classList.remove('active');
+      buttons[1].classList.remove('active');
 
       if (tab === 'login') {
         loginForm.style.display = 'block';
-        registerForm.style.display = 'none';
         buttons[0].classList.add('active');
-        buttons[1].classList.remove('active');
-      } else {
-        loginForm.style.display = 'none';
+      } else if (tab === 'register') {
         registerForm.style.display = 'block';
-        buttons[0].classList.remove('active');
         buttons[1].classList.add('active');
+      } else if (tab === 'forgot') {
+        forgotForm.style.display = 'block';
       }
     }
 
