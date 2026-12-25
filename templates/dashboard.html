@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — Expense Tracker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+  <meta name="theme-color" content="#2563eb">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/logo.png') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <header class="navbar">
+    <div class="brand" style="display:flex; align-items:center; gap:0.5rem;">
+      <img src="{{ url_for('static', filename='icons/logo.png') }}" alt="Logo" style="height: 32px; border-radius: 6px;">
+      <span>ExpenseTracker</span>
+    </div>
+    <div class="nav-right">
+      <span>Hi, <strong>{{ user.name }}</strong></span>
+      <a href="{{ url_for('logout') }}" class="btn-logout">Logout</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Budget Alert Banner -->
+    <div id="budget-alert-banner" class="alert-banner" style="display:none;"></div>
+
+    <!-- Summary Cards -->
+    <section class="summary-grid">
+      <div class="card stat balance">
+        <span class="label">Total Balance</span>
+        <h2 id="total-balance">₹0.00</h2>
+      </div>
+      <div class="card stat income">
+        <span class="label">Total Income</span>
+        <h2 id="total-income">₹0.00</h2>
+      </div>
+      <div class="card stat expense">
+        <span class="label">Total Expense</span>
+        <h2 id="total-expense">₹0.00</h2>
+      </div>
+    </section>
+
+    <!-- Budget Limit Card -->
+    <section class="card budget-card">
+      <div class="budget-top">
+        <div>
+          <h3>Expense Limit & Alert</h3>
+          <p class="muted-left" id="budget-status-text">Set a daily, weekly, monthly, or custom date limit.</p>
+        </div>
+        <button type="button" class="btn-secondary" onclick="openBudgetModal()">Set Limit</button>
+      </div>
+      <div class="progress-track">
+        <div id="budget-progress-bar" class="progress-fill" style="width: 0%;"></div>
+      </div>
+      <div class="budget-meta">
+        <span id="budget-spent-label">Spent: ₹0.00</span>
+        <span id="budget-limit-label">Limit: Not set</span>
+      </div>
+    </section>
+
+    <!-- Add Transaction + Improved Chart -->
+    <section class="main-grid">
+      <div class="card">
+        <h3>Add Transaction</h3>
+        <form id="tx-form">
+          <label>Category</label>
+          <select id="category_id" required>
+            {% for cat in categories %}
+              <option value="{{ cat.id }}">{{ cat.name }} ({{ cat.type }})</option>
+            {% endfor %}
+          </select>
+
+          <label>Amount (₹)</label>
+          <input type="number" id="amount" step="0.01" min="0.01" placeholder="e.g. 50" required>
+
+          <label>Note</label>
+          <input type="text" id="note" placeholder="e.g. Canteen lunch">
+
+          <label>Date</label>
+          <input type="date" id="date" required>
+
+          <button type="submit" class="btn-primary">Add Entry</button>
+        </form>
+      </div>
+
+      <div class="card chart-card">
+        <h3>Expense Breakdown</h3>
+        <div class="chart-container">
+          <canvas id="expenseChart"></canvas>
+        </div>
+        <p id="no-chart-data" class="muted" style="display:none;">Add an expense to see your breakdown chart.</p>
+      </div>
+    </section>
+
+    <!-- Transactions List -->
+    <section class="card table-card">
+      <div class="table-header">
+        <h3>Recent Transactions</h3>
+        <input type="month" id="filter-month" title="Filter by month">
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Category</th>
+              <th>Note</th>
+              <th>Amount</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="tx-list">
+            <tr><td colspan="5" class="muted">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Edit Transaction Modal -->
+  <div id="edit-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Edit Transaction</h3>
+        <button class="close-btn" onclick="closeEditModal()">&times;</button>
+      </div>
+      <form id="edit-form">
+        <input type="hidden" id="edit-id">
+        <label>Category</label>
+        <select id="edit-category-id" required>
+          {% for cat in categories %}
+            <option value="{{ cat.id }}">{{ cat.name }} ({{ cat.type }})</option>
+          {% endfor %}
+        </select>
+
+        <label>Amount (₹)</label>
+        <input type="number" id="edit-amount" step="0.01" min="0.01" required>
+
+        <label>Note</label>
+        <input type="text" id="edit-note">
+
+        <label>Date</label>
+        <input type="date" id="edit-date" required>
+
+        <button type="submit" class="btn-primary">Save Changes</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Set Budget Modal -->
+  <div id="budget-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Set Expense Limit</h3>
+        <button class="close-btn" onclick="closeBudgetModal()">&times;</button>
+      </div>
+      <form id="budget-form">
+        <label>Limit Amount (₹)</label>
+        <input type="number" id="budget-limit-input" step="0.01" min="0" placeholder="e.g. 5000" required>
+
+        <label>Period</label>
+        <select id="budget-period-input" onchange="toggleCustomDates()">
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly (Mon–Sun)</option>
+          <option value="monthly" selected>Monthly</option>
+          <option value="custom">Custom Date Range</option>
+        </select>
+
+        <div id="custom-date-fields" style="display:none;">
+          <label>Start Date</label>
+          <input type="date" id="budget-start-input">
+          <label>End Date</label>
+          <input type="date" id="budget-end-input">
+        </div>
+
+        <button type="submit" class="btn-primary">Save Limit</button>
+      </form>
+    </div>
+  </div>
+
+  <footer class="app-footer">
+    <p class="footer-hook">Track Easy, Live Easy.</p>
+    <p class="footer-credit">Developed by <span>Mr Mazumder</span></p>
+  </footer>
+
+  <script src="{{ url_for('static', filename='main.js') }}"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js')
+        .then(() => console.log('PWA Service Worker registered'))
+        .catch((err) => console.error('SW error:', err));
+    }
+  </script>
+</body>
+</html>

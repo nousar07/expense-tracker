@@ -1,0 +1,22 @@
+{
+  "name": "Daily Expense Tracker",
+  "short_name": "ExpenseTracker",
+  "description": "Track Easy, Live Easy. Developed by Mr Mazumder.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/static/icons/logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/icons/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
