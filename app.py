@@ -244,6 +244,8 @@ def get_summary():
         }
     })
 
+# Gunicorn ke liye database hamesha initialize karega
+init_db()
+
 if __name__ == '__main__':
-    init_db()
     app.run(debug=True)
