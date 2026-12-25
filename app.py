@@ -1,308 +1,249 @@
-import os
-import random
-import smtplib
-from datetime import datetime, timedelta
-from email.mime.text import MIMEText
-
-from flask import Flask, render_template, request, jsonify, redirect, url_for, send_from_directory
+from flask import Flask, render_template, request, redirect, url_for, jsonify, flash, send_from_directory
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
-
+from sqlalchemy import text
+from datetime import datetime, date, timedelta
 from models import db, User, Category, Transaction
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "change-this-secret-key-in-production")
-app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///database.db")
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config['SECRET_KEY'] = 'change-this-secret-key-in-production'
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///database.db'
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 db.init_app(app)
 
 login_manager = LoginManager()
+login_manager.login_view = 'login'
 login_manager.init_app(app)
-login_manager.login_view = "login_page"
-
-# Temporary OTP store (email -> {otp, expires_at, verified})
-otp_store = {}
-
 
 @login_manager.user_loader
 def load_user(user_id):
     return db.session.get(User, int(user_id))
 
-
 def init_db():
     with app.app_context():
         db.create_all()
-        # Seed default categories if empty
+        # Purani database mein missing columns automatically add karega
+        with db.engine.begin() as conn:
+            cols = [row[1] for row in conn.execute(text("PRAGMA table_info(users)")).fetchall()]
+            if 'budget_limit' not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN budget_limit FLOAT DEFAULT 0.0"))
+            if 'budget_period' not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN budget_period VARCHAR(20) DEFAULT 'monthly'"))
+            if 'budget_start' not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN budget_start DATE"))
+            if 'budget_end' not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN budget_end DATE"))
+
         if Category.query.count() == 0:
-            default_categories = [
-                ("Salary", "income"),
-                ("Freelance", "income"),
-                ("Other Income", "income"),
-                ("Food", "expense"),
-                ("Travel", "expense"),
-                ("Shopping", "expense"),
-                ("Bills", "expense"),
-                ("Health", "expense"),
-                ("Education", "expense"),
-                ("Other Expense", "expense"),
+            defaults = [
+                ('Food', 'expense'),
+                ('Travel', 'expense'),
+                ('Bills', 'expense'),
+                ('Shopping', 'expense'),
+                ('Entertainment', 'expense'),
+                ('Other Expense', 'expense'),
+                ('Salary', 'income'),
+                ('Freelance', 'income'),
+                ('Tutoring', 'income'),
+                ('Other Income', 'income'),
             ]
-            for name, c_type in default_categories:
+            for name, c_type in defaults:
                 db.session.add(Category(name=name, type=c_type))
             db.session.commit()
 
+def get_budget_date_range(user):
+    today = date.today()
+    period = user.budget_period or 'monthly'
+    if period == 'daily':
+        return today, today
+    elif period == 'weekly':
+        start = today - timedelta(days=today.weekday())  # Monday
+        end = start + timedelta(days=6)
+        return start, end
+    elif period == 'custom' and user.budget_start and user.budget_end:
+        return user.budget_start, user.budget_end
+    else:  # monthly
+        start = today.replace(day=1)
+        if today.month == 12:
+            end = today.replace(year=today.year + 1, month=1, day=1) - timedelta(days=1)
+        else:
+            end = today.replace(month=today.month + 1, day=1) - timedelta(days=1)
+        return start, end
 
-def send_otp_email(to_email, otp):
-    sender_email = os.environ.get("MAIL_USERNAME")
-    sender_password = os.environ.get("MAIL_PASSWORD")
-
-    if not sender_email or not sender_password:
-        raise Exception("Server par MAIL_USERNAME aur MAIL_PASSWORD set nahi hain.")
-
-    body = f"""Hello,
-
-Aapka Expense Tracker password reset OTP hai: {otp}
-
-Yeh OTP 10 minute ke liye valid hai. Agar aapne yeh request nahi ki thi, toh is email ko ignore karein.
-"""
-    msg = MIMEText(body)
-    msg["Subject"] = "Password Reset OTP - Expense Tracker"
-    msg["From"] = sender_email
-    msg["To"] = to_email
-
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-        server.login(sender_email, sender_password)
-        server.sendmail(sender_email, to_email, msg.as_string())
-
-
-# ---------------- PWA Routes ----------------
-@app.route("/manifest.json")
-def manifest():
-    return send_from_directory("static", "manifest.json")
-
-
-@app.route("/sw.js")
+# --- PWA Service Worker Route ---
+@app.route('/sw.js')
 def service_worker():
-    return send_from_directory("static", "sw.js", mimetype="application/javascript")
+    return send_from_directory('static', 'sw.js', mimetype='application/javascript')
 
-
-# ---------------- Page Routes ----------------
-@app.route("/")
-def index():
-    if current_user.is_authenticated:
-        return redirect(url_for("dashboard"))
-    return redirect(url_for("login_page"))
-
-
-@app.route("/login")
-def login_page():
-    if current_user.is_authenticated:
-        return redirect(url_for("dashboard"))
-    return render_template("login.html")
-
-
-@app.route("/dashboard")
+# --- Page Routes ---
+@app.route('/')
 @login_required
 def dashboard():
-    return render_template("dashboard.html", user=current_user)
+    categories = Category.query.all()
+    return render_template('dashboard.html', user=current_user, categories=categories)
 
-
-# ---------------- Auth API ----------------
-@app.route("/api/register", methods=["POST"])
-def register():
-    data = request.get_json() or {}
-    name = data.get("name", "").strip()
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
-
-    if not name or not email or len(password) < 6:
-        return jsonify({"error": "Valid name, email aur kam se kam 6-character password daalein."}), 400
-
-    if User.query.filter_by(email=email).first():
-        return jsonify({"error": "Yeh email pehle se registered hai."}), 409
-
-    user = User(name=name, email=email, password=generate_password_hash(password))
-    db.session.add(user)
-    db.session.commit()
-    login_user(user)
-    return jsonify({"message": "Account ban gaya!", "redirect": url_for("dashboard")}), 201
-
-
-@app.route("/api/login", methods=["POST"])
+@app.route('/login', methods=['GET', 'POST'])
 def login():
-    data = request.get_json() or {}
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
+    if request.method == 'POST':
+        action = request.form.get('action')
+        email = request.form.get('email', '').strip().lower()
+        password = request.form.get('password', '')
 
-    user = User.query.filter_by(email=email).first()
-    if not user or not check_password_hash(user.password, password):
-        return jsonify({"error": "Galat email ya password."}), 401
+        if action == 'register':
+            name = request.form.get('name', '').strip()
+            if User.query.filter_by(email=email).first():
+                flash('Email already registered.', 'error')
+                return redirect(url_for('login'))
+            user = User(name=name, email=email, password_hash=generate_password_hash(password))
+            db.session.add(user)
+            db.session.commit()
+            login_user(user)
+            return redirect(url_for('dashboard'))
 
-    login_user(user)
-    return jsonify({"message": "Login successful!", "redirect": url_for("dashboard")}), 200
+        user = User.query.filter_by(email=email).first()
+        if user and check_password_hash(user.password_hash, password):
+            login_user(user)
+            return redirect(url_for('dashboard'))
+        flash('Invalid email or password.', 'error')
+    return render_template('login.html')
 
-
-@app.route("/logout")
+@app.route('/logout')
 @login_required
 def logout():
     logout_user()
-    return redirect(url_for("login_page"))
+    return redirect(url_for('login'))
 
-
-# ---------------- Forgot Password / OTP API ----------------
-@app.route("/api/forgot-password", methods=["POST"])
-def forgot_password():
-    data = request.get_json() or {}
-    email = data.get("email", "").strip().lower()
-
-    user = User.query.filter_by(email=email).first()
-    if not user:
-        return jsonify({"error": "Yeh email registered nahi hai."}), 404
-
-    otp = str(random.randint(100000, 999999))
-    otp_store[email] = {
-        "otp": otp,
-        "expires_at": datetime.utcnow() + timedelta(minutes=10),
-        "verified": False,
-    }
-
-    try:
-        send_otp_email(email, otp)
-        return jsonify({"message": "OTP aapke email par bhej diya gaya hai!"}), 200
-    except Exception as e:
-        return jsonify({"error": f"Email bhejne mein error: {str(e)}"}), 500
-
-
-@app.route("/api/verify-otp", methods=["POST"])
-def verify_otp():
-    data = request.get_json() or {}
-    email = data.get("email", "").strip().lower()
-    otp = data.get("otp", "").strip()
-
-    record = otp_store.get(email)
-    if not record:
-        return jsonify({"error": "Pehle OTP request karein."}), 400
-    if datetime.utcnow() > record["expires_at"]:
-        otp_store.pop(email, None)
-        return jsonify({"error": "OTP expire ho gaya hai. Dobara bhejein."}), 400
-    if record["otp"] != otp:
-        return jsonify({"error": "Galat OTP hai. Dobara check karein."}), 400
-
-    record["verified"] = True
-    return jsonify({"message": "OTP verified! Ab naya password set karein."}), 200
-
-
-@app.route("/api/reset-password", methods=["POST"])
-def reset_password():
-    data = request.get_json() or {}
-    email = data.get("email", "").strip().lower()
-    new_password = data.get("new_password", "")
-    confirm_password = data.get("confirm_password", "")
-
-    record = otp_store.get(email)
-    if not record or not record.get("verified"):
-        return jsonify({"error": "Pehle OTP verify karein."}), 400
-    if len(new_password) < 6:
-        return jsonify({"error": "Password kam se kam 6 characters ka hona chahiye."}), 400
-    if new_password != confirm_password:
-        return jsonify({"error": "Dono passwords match nahi kar rahe."}), 400
-
-    user = User.query.filter_by(email=email).first()
-    if not user:
-        return jsonify({"error": "User nahi mila."}), 404
-
-    user.password = generate_password_hash(new_password)
-    db.session.commit()
-    otp_store.pop(email, None)
-    return jsonify({"message": "Password reset ho gaya! Ab login karein."}), 200
-
-
-# ---------------- Expense Tracker API ----------------
-@app.route("/api/categories", methods=["GET"])
-@login_required
-def get_categories():
-    cats = Category.query.order_by(Category.type, Category.name).all()
-    return jsonify([{"id": c.id, "name": c.name, "type": c.type} for c in cats])
-
-
-@app.route("/api/transactions", methods=["GET"])
+# --- API Routes ---
+@app.route('/api/transactions', methods=['GET'])
 @login_required
 def get_transactions():
-    txs = (
-        Transaction.query.filter_by(user_id=current_user.id)
-        .order_by(Transaction.date.desc(), Transaction.id.desc())
-        .all()
-    )
-    total_income = sum(t.amount for t in txs if t.type == "income")
-    total_expense = sum(t.amount for t in txs if t.type == "expense")
-    balance = total_income - total_expense
+    month = request.args.get('month')
+    query = Transaction.query.filter_by(user_id=current_user.id)
 
-    return jsonify({
-        "summary": {
-            "income": round(total_income, 2),
-            "expense": round(total_expense, 2),
-            "balance": round(balance, 2),
-        },
-        "transactions": [
-            {
-                "id": t.id,
-                "type": t.type,
-                "category": t.category.name if t.category else "General",
-                "amount": t.amount,
-                "note": t.note,
-                "date": t.date.strftime("%Y-%m-%d"),
-            }
-            for t in txs
-        ],
-    })
+    if month:
+        year, m = map(int, month.split('-'))
+        query = query.filter(
+            db.extract('year', Transaction.transaction_date) == year,
+            db.extract('month', Transaction.transaction_date) == m
+        )
 
+    items = query.order_by(Transaction.transaction_date.desc(), Transaction.id.desc()).all()
+    return jsonify([
+        {
+            'id': t.id,
+            'amount': t.amount,
+            'note': t.note,
+            'date': t.transaction_date.isoformat(),
+            'category': t.category.name,
+            'category_id': t.category_id,
+            'type': t.category.type
+        }
+        for t in items
+    ])
 
-@app.route("/api/transactions", methods=["POST"])
+@app.route('/api/transactions', methods=['POST'])
 @login_required
 def add_transaction():
-    data = request.get_json() or {}
-    t_type = data.get("type", "expense")
-    category_id = data.get("category_id")
-    note = data.get("note", "").strip()
-    date_str = data.get("date", "")
-
-    try:
-        amount = float(data.get("amount", 0))
-    except (TypeError, ValueError):
-        return jsonify({"error": "Invalid amount."}), 400
-
-    if amount <= 0 or t_type not in ("income", "expense") or not category_id:
-        return jsonify({"error": "Valid type, category aur amount daalein."}), 400
-
-    tx_date = datetime.strptime(date_str, "%Y-%m-%d").date() if date_str else datetime.utcnow().date()
-
+    data = request.get_json()
+    tx_date = datetime.strptime(data['date'], '%Y-%m-%d').date() if data.get('date') else date.today()
     tx = Transaction(
         user_id=current_user.id,
-        category_id=int(category_id),
-        type=t_type,
-        amount=amount,
-        note=note,
-        date=tx_date,
+        category_id=int(data['category_id']),
+        amount=float(data['amount']),
+        note=data.get('note', '').strip(),
+        transaction_date=tx_date
     )
     db.session.add(tx)
     db.session.commit()
-    return jsonify({"message": "Transaction saved!"}), 201
+    return jsonify({'message': 'Added', 'id': tx.id}), 201
 
+@app.route('/api/transactions/<int:tx_id>', methods=['PUT'])
+@login_required
+def update_transaction(tx_id):
+    tx = Transaction.query.filter_by(id=tx_id, user_id=current_user.id).first_or_404()
+    data = request.get_json()
+    tx.category_id = int(data['category_id'])
+    tx.amount = float(data['amount'])
+    tx.note = data.get('note', '').strip()
+    if data.get('date'):
+        tx.transaction_date = datetime.strptime(data['date'], '%Y-%m-%d').date()
+    db.session.commit()
+    return jsonify({'message': 'Updated'})
 
-@app.route("/api/transactions/<int:tx_id>", methods=["DELETE"])
+@app.route('/api/transactions/<int:tx_id>', methods=['DELETE'])
 @login_required
 def delete_transaction(tx_id):
-    tx = Transaction.query.filter_by(id=tx_id, user_id=current_user.id).first()
-    if not tx:
-        return jsonify({"error": "Transaction nahi mila."}), 404
-
+    tx = Transaction.query.filter_by(id=tx_id, user_id=current_user.id).first_or_404()
     db.session.delete(tx)
     db.session.commit()
-    return jsonify({"message": "Deleted!"}), 200
+    return jsonify({'message': 'Deleted'})
 
+@app.route('/api/budget', methods=['POST'])
+@login_required
+def set_budget():
+    data = request.get_json()
+    current_user.budget_limit = float(data.get('limit', 0) or 0)
+    current_user.budget_period = data.get('period', 'monthly')
 
-# Gunicorn ke liye hamesha database initialize karega
-init_db()
+    if current_user.budget_period == 'custom':
+        current_user.budget_start = datetime.strptime(data['start_date'], '%Y-%m-%d').date() if data.get('start_date') else None
+        current_user.budget_end = datetime.strptime(data['end_date'], '%Y-%m-%d').date() if data.get('end_date') else None
+    else:
+        current_user.budget_start = None
+        current_user.budget_end = None
 
-if __name__ == "__main__":
+    db.session.commit()
+    return jsonify({'message': 'Budget updated'})
+
+@app.route('/api/summary', methods=['GET'])
+@login_required
+def get_summary():
+    month = request.args.get('month')
+    query = Transaction.query.filter_by(user_id=current_user.id)
+
+    if month:
+        year, m = map(int, month.split('-'))
+        query = query.filter(
+            db.extract('year', Transaction.transaction_date) == year,
+            db.extract('month', Transaction.transaction_date) == m
+        )
+
+    items = query.all()
+    total_income = sum(t.amount for t in items if t.category.type == 'income')
+    total_expense = sum(t.amount for t in items if t.category.type == 'expense')
+
+    by_category = {}
+    for t in items:
+        if t.category.type == 'expense':
+            by_category[t.category.name] = by_category.get(t.category.name, 0) + t.amount
+
+    start_date, end_date = get_budget_date_range(current_user)
+    period_tx = Transaction.query.filter(
+        Transaction.user_id == current_user.id,
+        Transaction.transaction_date >= start_date,
+        Transaction.transaction_date <= end_date
+    ).all()
+    period_spent = sum(t.amount for t in period_tx if t.category.type == 'expense')
+
+    limit = current_user.budget_limit or 0.0
+    percent = round((period_spent / limit) * 100, 1) if limit > 0 else 0
+
+    return jsonify({
+        'income': total_income,
+        'expense': total_expense,
+        'balance': total_income - total_expense,
+        'categories': by_category,
+        'budget': {
+            'limit': limit,
+            'period': current_user.budget_period or 'monthly',
+            'start_date': start_date.isoformat(),
+            'end_date': end_date.isoformat(),
+            'spent': period_spent,
+            'percent': percent
+        }
+    })
+
+if __name__ == '__main__':
+    init_db()
     app.run(debug=True)
